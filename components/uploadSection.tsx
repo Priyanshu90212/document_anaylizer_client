@@ -18,8 +18,7 @@ const Upload = () => {
         </p>
 
         <Button
-          type="primary"
-          className="mt-6 bg-primary-medium border-primary-medium hover:!bg-primary-dark"
+          className="mt-6 bg-primary-medium! border-primary-medium text-white! hover:bg-primary-muted!"
           icon={<UploadOutlined />}
         >
           Choose File
