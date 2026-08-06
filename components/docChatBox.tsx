@@ -1,10 +1,22 @@
 import { Input, Tag } from "antd";
+import { useEffect, useState } from "react";
 import { BiBrain, BiSolidChat } from "react-icons/bi";
 import { BsSend } from "react-icons/bs";
 
+interface Messages { 
+    text: string,
+    sender?: number,
+}
 const DocChatBox = () => {
+  const [messages, setMessage] = useState<Messages[]>([]);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true)
+  }, []);
+
+  if (!mounted) return null;    
   return (
-    <div className="m-5 flex h-[600px] flex-col rounded-md border border-primary overflow-hidden">
+    <div className="m-5 flex h-[600px]! flex-col rounded-md border border-primary overflow-hidden">
       {/* Header */}
       <header className="flex h-12 items-center justify-between bg-primary px-5 text-white">
         <div className="flex items-center gap-2">
