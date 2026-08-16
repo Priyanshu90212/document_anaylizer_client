@@ -1,186 +1,340 @@
-import { Button, Modal } from "antd";
-import { BiCheckCircle } from "react-icons/bi";
-import { BsCheckCircle } from "react-icons/bs";
-import dynamic from "next/dynamic";
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm';
+"use client";
 
-const FilePreviewer = dynamic(() => import("@/components/FilePreviewer"), {
-  ssr: false,
-});
-import { useEffect, useState } from "react";
-import { useDocuments } from "@/hooks/useDocuments";
+import dynamic from "next/dynamic";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 
+import { useDocuments } from "@/hooks/useDocuments";
 
-
-
-// const summaryPoints = [
-//   "AI-powered interview analysis.",
-//   "Identifies strengths and weaknesses.",
-//   "Provides actionable improvement tips.",
-//   "Tracks communication and confidence.",
-//   "Generates an overall performance score.",
-// ];
+const FilePreviewer = dynamic(
+  () => import("@/components/FilePreviewer"),
+  {
+    ssr: false,
+  }
+);
 
 const SummaryPoints = () => {
-    const [progress, setProgress] = useState(0);
-  const [message, setMessage] = useState("");
-  const {id} = useParams();
-  const [response, setResponse] = useState("");
+  const { id } = useParams();
+  const documentId = id ? String(id) : null;
 
+  const { getSummaryPoints } = useDocuments();
+
+  const eventSourceRef = useRef<EventSource | null>(null);
+
+  const [response, setResponse] = useState("");
   const [loading, setLoading] = useState(true);
-const [started, setStarted] = useState(false);
-  
   const [mounted, setMounted] = useState(false);
-  const {summaryPoints, getSummaryPoints} = useDocuments(); 
+
+  // ============================================================
+  // MOUNT
+  // ============================================================
 
   useEffect(() => {
     setMounted(true);
-
   }, []);
-   useEffect(() => {
-  const eventSource = new EventSource(
-    `http://localhost:4000/api/documents/${id}/events`
-  );
 
-  eventSource.onopen = () => {
-    console.log("✅ Connected");
-  };
+  // ============================================================
+  // FETCH SUMMARY FROM DATABASE
+  // ============================================================
 
-  eventSource.onmessage = (event) => {
-       const data = JSON.parse(event.data);
-   
-    if (data.data.event === "chunk") {
-      if (!started) {
-    setStarted(true);
-    setLoading(false);
-}
-      setResponse(prev => prev + data.data.chunk);
-      console.log("response", response, "response");
-    }
+  useEffect(() => {
+    if (!documentId) return;
 
+    let cancelled = false;
 
-    if (data.data.event === "completed") {
+    const fetchSummary = async () => {
+      try {
+        setLoading(true);
+
+        const summary = await getSummaryPoints(documentId);
+
+        if (cancelled) return;
+
+        setResponse(summary ?? "");
+      } catch (error) {
+        if (!cancelled) {
+          console.error(
+            "❌ Failed to fetch summary:",
+            error
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchSummary();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [documentId]);
+
+  // ============================================================
+  // SUMMARY STREAM
+  // ============================================================
+
+  useEffect(() => {
+    if (!documentId) return;
+
+    const url = `http://localhost:4000/api/documents/summary/${documentId}/events`;
+
+    console.log("🔌 Connecting summary SSE:", url);
+
+    const eventSource = new EventSource(url);
+
+    eventSourceRef.current = eventSource;
+
+    // ------------------------------------------------------------
+    // CONNECTED
+    // ------------------------------------------------------------
+
+    eventSource.onopen = () => {
+      console.log("🟢 Summary SSE connected");
+    };
+
+    // ------------------------------------------------------------
+    // MESSAGE
+    // ------------------------------------------------------------
+
+    eventSource.onmessage = (event) => {
+      try {
+        const responseData = JSON.parse(event.data);
+
+        const data = responseData?.data;
+
+        if (!data) return;
+
+        // ========================================================
+        // STREAM CHUNK
+        // ========================================================
+
+        if (data.event === "chunk") {
+          const chunk = data.chunk ?? "";
+
+          if (!chunk) return;
+
+          setLoading(false);
+
+          setResponse((previous) => {
+            return previous + chunk;
+          });
+
+          return;
+        }
+
+        // ========================================================
+        // STREAM COMPLETED
+        // ========================================================
+
+        if (data.event === "completed") {
+          console.log("✅ Summary generation completed");
+
+          setLoading(false);
+
+          eventSource.close();
+
+          if (eventSourceRef.current === eventSource) {
+            eventSourceRef.current = null;
+          }
+
+          return;
+        }
+
+        // ========================================================
+        // STREAM ERROR
+        // ========================================================
+
+        if (data.event === "error") {
+          console.error(
+            "❌ Summary stream error:",
+            data.data
+          );
+
+          setLoading(false);
+
+          eventSource.close();
+
+          return;
+        }
+      } catch (error) {
+        console.error(
+          "❌ Failed to parse summary SSE:",
+          event.data,
+          error
+        );
+      }
+    };
+
+    // ------------------------------------------------------------
+    // SSE ERROR
+    // ------------------------------------------------------------
+
+    eventSource.onerror = (error) => {
+      console.error(
+        "❌ Summary SSE error:",
+        error
+      );
+
+      /*
+       * Your previous implementation called fetchSummary()
+       * here. Keeping the DB as the fallback makes sense:
+       *
+       * SSE fails → get the latest persisted summary.
+       */
+
+      const fetchLatestSummary = async () => {
+        try {
+          const summary = await getSummaryPoints(documentId);
+
+          setResponse(summary ?? "");
+          setLoading(false);
+        } catch (error) {
+          console.error(
+            "❌ Failed to recover summary:",
+            error
+          );
+
+          setLoading(false);
+        }
+      };
+
+      fetchLatestSummary();
+
       eventSource.close();
-    }
-  };
 
-  eventSource.onerror = (error) => {
-    console.log("Error:", error);
-  };
+      if (eventSourceRef.current === eventSource) {
+        eventSourceRef.current = null;
+      }
+    };
 
-  return () => {
-    eventSource.close();
-  };
-}, []);
-  if (!mounted) return null;
+    // ------------------------------------------------------------
+    // CLEANUP
+    // ------------------------------------------------------------
+
+    return () => {
+      console.log(
+        "🔴 Closing summary SSE:",
+        documentId
+      );
+
+      eventSource.close();
+
+      if (eventSourceRef.current === eventSource) {
+        eventSourceRef.current = null;
+      }
+    };
+  }, [documentId]);
+
+  // ============================================================
+  // HYDRATION
+  // ============================================================
+
+  if (!mounted) {
+    return null;
+  }
+
+  // ============================================================
+  // UI
+  // ============================================================
+
   return (
-    <>
-      <div className="">
-        <div className="flex justify-end items-end m-4">
-          {/* <Button
-            className="
-    relative overflow-hidden
-    bg-linear-to-r! from-primary! via-primary-medium! to-primary-dark! text-white! font-semibold! px-6 py-2.5! rounded-xl! shadow-lg! hover:shadow-2xl! hover:scale-105! active:scale-95! transition-all! duration-300!
-    before:absolute! before:top-0! before:-left-1/2! before:h-full! before:w-1/3! before:rotate-12! before:bg-white/20! before:blur-md! before:animate-[shine_2.5s_linear_infinite]!
-  "
-          >
-            ✨ AI Formatizer
-          </Button> */}
+    <div>
+      <div className="mb-6 pt-3">
+        <h2 className="flex flex-wrap items-center gap-2 text-2xl font-semibold text-black">
+          Summary Points of
+
+          <span className="rounded-lg bg-primary-muted px-3 py-1 text-primary-dark">
+            Document
+          </span>
+        </h2>
+
+        <div className="mt-2">
+          <span className="inline-flex items-center rounded-full border border-primary-muted bg-primary/10 px-3 py-1 text-xs font-mono tracking-wider text-primary-dark">
+            {documentId ?? "DOC-7K9P2XQF"}
+          </span>
         </div>
-        <div>
-          <div className="mb-6 pt-3">
-            <h2 className="text-2xl font-semibold text-black flex flex-wrap items-center gap-2">
-              Summary Points of
-              <span className="rounded-lg bg-primary-muted px-3 py-1 text-primary-dark">
-                Document
-              </span>
-            </h2>
+      </div>
 
-            <div className="mt-2">
-              <span className="inline-flex items-center rounded-full border border-primary-muted bg-primary/10 px-3 py-1 text-xs font-mono tracking-wider text-primary-dark">
-                {id ?? "DOC-7K9P2XQF"}
-              </span>
-            </div>
-          </div>
-
-          <div className="max-h-[500px]! overflow-y-auto  overflow-auto rounded-2xl border border-gray-200 bg-white/70 backdrop-blur-xl p-6 shadow-sm">
+      <div className="max-h-[500px]! overflow-y-auto rounded-2xl border border-gray-200 bg-white/70 p-6 shadow-sm backdrop-blur-xl">
         <div className="prose prose-neutral dark:prose-invert max-w-none">
- <ReactMarkdown
-  remarkPlugins={[remarkGfm]}
-  components={{
-    h1: ({ children }) => (
-      <h1 className="text-3xl font-bold mb-6 border-b pb-2">
-        {children}
-      </h1>
-    ),
-    h2: ({ children }) => (
-      <h2 className="text-2xl font-semibold mt-8 mb-3">
-        {children}
-      </h2>
-    ),
-    p: ({ children }) => (
-      <p className="leading-7 mb-4 text-gray-700 dark:text-gray-300">
-        {children}
-      </p>
-    ),
-    ul: ({ children }) => (
-      <ul className="list-disc pl-6 space-y-2">
-        {children}
-      </ul>
-    ),
-    li: ({ children }) => (
-      <li className="leading-7">
-        {children}
-      </li>
-    ),
-    table: ({ children }) => (
-      <div className="overflow-x-auto my-4">
-        <table className="w-full border border-gray-300">
-          {children}
-        </table>
-      </div>
-    ),
-    th: ({ children }) => (
-      <th className="border px-4 py-2 bg-gray-100">
-        {children}
-      </th>
-    ),
-    td: ({ children }) => (
-      <td className="border px-4 py-2">
-        {children}
-      </td>
-    ),
-  }}
->
-  {response}
-</ReactMarkdown>
-</div>
-{loading && (
-  <div className="inline-flex items-center gap-1 ml-2">
-  <span className="w-2 h-2 rounded-full bg-gray-500 animate-bounce"></span>
-  <span className="w-2 h-2 rounded-full bg-gray-500 animate-bounce [animation-delay:150ms]"></span>
-  <span className="w-2 h-2 rounded-full bg-gray-500 animate-bounce [animation-delay:300ms]"></span>
-</div>
-)}
-          </div>
-        </div>
-      </div>
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            components={{
+              h1: ({ children }) => (
+                <h1 className="mb-6 border-b pb-2 text-3xl font-bold">
+                  {children}
+                </h1>
+              ),
 
-      {/* <Modal open={true} title="Document Format" width={850} okText="Generate Using AI" okButtonProps={{ style: { background: "#0f0e47" } }}>
-        <FilePreviewer file={
-            {
-            originalname: "PriyanshuDhawan_Resume (2).csv",
-            mimetype: "text/plain",
-            buffer: {
-                type: "Buffer",
-                data: [  110,97,109,101,44,97,103,101,10,
-    74,111,104,110,44,50,53,10,
-    74,97,110,101,44,51,48]
-            }}} />
-      </Modal> */}
-    </>
+              h2: ({ children }) => (
+                <h2 className="mt-8 mb-3 text-2xl font-semibold">
+                  {children}
+                </h2>
+              ),
+
+              p: ({ children }) => (
+                <p className="mb-4 leading-7 text-gray-700 dark:text-gray-300">
+                  {children}
+                </p>
+              ),
+
+              ul: ({ children }) => (
+                <ul className="list-disc space-y-2 pl-6">
+                  {children}
+                </ul>
+              ),
+
+              li: ({ children }) => (
+                <li className="leading-7">
+                  {children}
+                </li>
+              ),
+
+              table: ({ children }) => (
+                <div className="my-4 overflow-x-auto">
+                  <table className="w-full border border-gray-300">
+                    {children}
+                  </table>
+                </div>
+              ),
+
+              th: ({ children }) => (
+                <th className="border bg-gray-100 px-4 py-2">
+                  {children}
+                </th>
+              ),
+
+              td: ({ children }) => (
+                <td className="border px-4 py-2">
+                  {children}
+                </td>
+              ),
+            }}
+          >
+            {response}
+          </ReactMarkdown>
+        </div>
+
+        {/* ====================================================== */}
+        {/* LOADING / STREAMING INDICATOR */}
+        {/* ====================================================== */}
+
+        {loading && (
+          <div className="ml-2 inline-flex items-center gap-1">
+            <span className="h-2 w-2 animate-bounce rounded-full bg-gray-500" />
+
+            <span className="h-2 w-2 animate-bounce rounded-full bg-gray-500 [animation-delay:150ms]" />
+
+            <span className="h-2 w-2 animate-bounce rounded-full bg-gray-500 [animation-delay:300ms]" />
+          </div>
+        )}
+      </div>
+    </div>
   );
 };
 
