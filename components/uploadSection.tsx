@@ -101,9 +101,9 @@ useEffect(() => {
 
       <div className="space-y-2">
         {recentData?.getUploadedFiles?.length > 0 ? (
-          recentData.getUploadedFiles.map((file: any) => (
+          recentData.getUploadedFiles.map((file: any, id: number) => (
             <div
-              key={file.document_id}
+              key={file.document_id ?? id}
               className="flex items-center justify-between rounded-lg bg-white/60 px-3 py-3 transition hover:bg-white"
             >
               <div className="flex min-w-0 items-center gap-3">
@@ -119,14 +119,18 @@ useEffect(() => {
                     {file.original_name}
                   </p>
 
-                  <p className="mt-0.5 text-xs text-gray-400">
-                    Uploaded recently
-                  </p>
                 </div>
               </div>
 
               <span className="ml-3 shrink-0 text-xs text-gray-400">
-                {file.time}
+                {new Date(file.created_at).toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  })}
               </span>
             </div>
           ))
@@ -156,15 +160,14 @@ useEffect(() => {
 
       <div className="space-y-2">
         {recentData?.chatData?.length > 0 ? (
-          recentData.chatData.map((chat: any) => {
+          recentData.chatData.map((chat: any, id: number) => {
             const message =
-              chat.message?.length > 20
-                ? `${chat.message.slice(0, 20)}...`
-                : chat.message;
-
+              chat.messages?.length > 20
+                ? `${chat.messages.slice(0, 20)}...`
+                : chat.messages;
             return (
               <div
-                key={chat.document_id}
+                key={id}
                 className="flex items-center justify-between rounded-lg bg-white/60 px-3 py-3 transition hover:bg-white"
               >
                 <div className="flex min-w-0 items-center gap-3">
@@ -174,23 +177,30 @@ useEffect(() => {
 
                   <div className="min-w-0">
                     <p
-                      title={chat.message}
+                      title={chat.messages}
                       className="truncate text-sm font-medium text-gray-700"
                     >
                       {message}
                     </p>
 
                     <p
-                      title={chat.original_name}
+                      title={chat.message_sender}
                       className="mt-0.5 truncate text-xs text-gray-400"
                     >
-                      {chat.original_name}
+                      {chat.message_sender}
                     </p>
                   </div>
                 </div>
 
                 <span className="ml-3 shrink-0 text-xs text-gray-400">
-                  {chat.time}
+{new Date(chat.created_at).toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  })}
                 </span>
               </div>
             );

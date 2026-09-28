@@ -76,7 +76,8 @@ export const useDocuments = (): DocumentHookProps => {
         },
       );
       const data = await res.json();
-      return data.data.data.summary_points;
+      console.log(data?.data?.data[0]?.summary_points, "summary points in function");
+      return data?.data?.data[0]?.summary_points as any;
     } catch (error: any) {
       throw new Error(error.message);
     }

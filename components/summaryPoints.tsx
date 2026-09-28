@@ -49,7 +49,6 @@ const SummaryPoints = () => {
         setLoading(true);
 
         const summary = await getSummaryPoints(documentId);
-
         if (cancelled) return;
 
         setResponse(summary ?? "");
