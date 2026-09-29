@@ -107,7 +107,7 @@ const DocChatBox = () => {
   useEffect(() => {
     if (!documentId) return;
 
-    const url = `http://localhost:4000/api/documents/chat/${documentId}/events`;
+    const url = `${process.env.NEXT_PUBLIC_NEST_API_URL}api/documents/chat/${documentId}/events`;
 
     console.log("🔌 Connecting SSE:", url);
 

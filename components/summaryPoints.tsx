@@ -80,7 +80,7 @@ const SummaryPoints = () => {
   useEffect(() => {
     if (!documentId) return;
 
-    const url = `http://localhost:4000/api/documents/summary/${documentId}/events`;
+    const url = `${process.env.NEXT_PUBLIC_NEST_API_URL}api/documents/summary/${documentId}/events`;
 
     console.log("🔌 Connecting summary SSE:", url);
 
